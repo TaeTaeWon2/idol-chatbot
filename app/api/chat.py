@@ -40,7 +40,7 @@ def send_message(
     try:
         return chat_service.converse(connection, agent, user["user_number"], idol_number, body.message)
     except chat_service.IdolNotFound as error:
-        raise HTTPException(status_code=404, detail="아이돌을 찾을 수 없습니다.") from error
+        raise HTTPException(status_code=400, detail="아이돌을 찾을 수 없습니다.") from error
     except chat_service.ChatUnavailable as error:
         raise HTTPException(status_code=500, detail="지금은 답변을 준비하지 못했습니다.") from error
 
