@@ -222,10 +222,10 @@ idol-chatbot/
   git push -u origin test-ci
   ```
 
-- [ ] GitHub 의 `idol-chatbot` 저장소에 접속해 **Compare & pull request** 를 누르고 **Create pull request** 를 눌러 PR 열기
-- [ ] PR 화면 아래에서 검사가 통과하는지 보기. 실패하면 검사를 눌러 로그의 오류를 읽고, Codex 에게 보내 고친 뒤 다시 push 합니다. `Unable to resolve action` 은 워크플로에 적은 액션의 버전이 없다는 뜻입니다. 그 액션의 GitHub 저장소에서 **Releases** 를 열어 실제로 있는 버전을 찾아 Codex 에게 알려 줍니다
-- [ ] 검사를 눌러 로그를 열고, `uv run pytest` 를 실행한 step 에서 통과한 테스트 수가 내 컴퓨터에서 실행했을 때와 같은지 보기
-- [ ] 저장소의 **Settings** 를 열고 왼쪽 메뉴의 **Rulesets** 에서 **New ruleset**, **New branch ruleset** 을 차례로 눌러, 아래처럼 정한 뒤 **Create** 누르기
+- [v] GitHub 의 `idol-chatbot` 저장소에 접속해 **Compare & pull request** 를 누르고 **Create pull request** 를 눌러 PR 열기
+- [v] PR 화면 아래에서 검사가 통과하는지 보기. 실패하면 검사를 눌러 로그의 오류를 읽고, Codex 에게 보내 고친 뒤 다시 push 합니다. `Unable to resolve action` 은 워크플로에 적은 액션의 버전이 없다는 뜻입니다. 그 액션의 GitHub 저장소에서 **Releases** 를 열어 실제로 있는 버전을 찾아 Codex 에게 알려 줍니다
+- [v] 검사를 눌러 로그를 열고, `uv run pytest` 를 실행한 step 에서 통과한 테스트 수가 내 컴퓨터에서 실행했을 때와 같은지 보기
+- [v] 저장소의 **Settings** 를 열고 왼쪽 메뉴의 **Rulesets** 에서 **New ruleset**, **New branch ruleset** 을 차례로 눌러, 아래처럼 정한 뒤 **Create** 누르기
 
   | 항목 | 정할 값 |
   |---|---|
@@ -235,7 +235,7 @@ idol-chatbot/
   | **Require a pull request before merging** | 켜기. **Required approvals** 는 0 |
   | **Require status checks to pass** | 켜고 **Add checks** 에서 방금 PR 에서 실행된 검사 고르기. 목록에는 Codex 가 정한 job 의 이름이 나옵니다 |
 
-- [ ] 2단계에서 틀리게 바꿔 본 코드를 다시 똑같이 바꾸고 commit 해 push 하기
+- [v] 2단계에서 틀리게 바꿔 본 코드를 다시 똑같이 바꾸고 commit 해 push 하기
 
   ```bash
   git add .
@@ -243,9 +243,10 @@ idol-chatbot/
   git push
   ```
 
-- [ ] PR 에서 검사가 실패하고 병합할 수 없는 화면을 캡처해 `outputs/` 에 저장하기
-- [ ] 실패한 로그를 읽고, 내 컴퓨터에서 `uv run pytest` 로 같은 실패를 확인한 뒤, 틀리게 바꾼 코드를 되돌리고 commit 해 push 하기
-- [ ] 검사가 통과한 화면을 캡처해 `outputs/` 에 저장하고, 05절의 기록과 06절의 확인까지 commit 해 push 하기
+- [v] PR 에서 검사가 실패하고 병합할 수 없는 화면을 캡처해 `outputs/` 에 저장하기
+- [v] 실패한 로그를 읽고, 내 컴퓨터에서 `uv run pytest` 로 같은 실패를 확인한 뒤, 틀리게 바꾼 코드를 되돌리고 commit 해 push 하기
+- [v] 검사가 통과하고 병합 버튼이 활성화된 화면을 캡처해 `outputs/` 에 저장하기
+- [ ] 05절의 기록과 06절의 확인을 마친 뒤, 캡처와 함께 commit 해 push 하기
 - [ ] PR 을 병합하고, 저장소의 **Actions** 탭에서 main 에서 새로 실행된 검사도 통과하는지 보기
 - [ ] 터미널에서 `git switch main`, `git pull` 로 병합된 main 받기
 
@@ -310,9 +311,9 @@ idol-chatbot/
 uv sync --locked로 uv.lock에 맞춰 의존성을 설치해 로컬과 CI의 검사 환경을 맞추고, 잠금 파일이 오래됐으면 설치 단계에서 알아차릴 수 있게 한다.
 
 한 job에서 Ruff 린트, Ruff 포맷 검사, mypy, pytest를 순서대로 실행한다. 검사마다 step을 나눠 어느 단계에서 실패했는지 로그에서 바로 확인하고, Ruff는 파일을 자동 수정하지 않도록 한다. 이 job을 main의 필수 검사로 지정해 검사에 실패한 PR은 병합할 수 없게 한다.
-- PR 주소:
-- 실패한 step 과 로그에서 찾은 줄:
-- 고친 방법:
+- PR 주소:[TaeTaeWon2/idol-chatbot PR #1](https://github.com/TaeTaeWon2/idol-chatbot/pull/1)
+- 실패한 step 과 로그에서 찾은 줄:Python checks의 Pytest 단계에서 test_rejected_chat_does_not_call_model[unknown-idol-json]이 실패했다. 없는 아이돌에게 일반 대화 요청을 보냈을 때 기대값은 404, 실제값은 400이었다. GitHub Actions와 로컬에서 모두 assert 400 == 404가 나왔다.
+- 고친 방법:app/api/chat.py에서 없는 아이돌의 일반 대화 응답을 400에서 404로 되돌렸다. 복원 커밋 5c848e4를 test-ci에 푸시한 뒤 Python checks 통과와 병합 버튼 활성화를 확인했다.
 
 ### 심화에서 한 것
 - 고른 심화:
@@ -323,10 +324,10 @@ uv sync --locked로 uv.lock에 맞춰 의존성을 설치해 로컬과 CI의 검
 
 마친 항목은 `[ ]` 안에 알파벳 `v`를 적어 `[v]`로 바꿉니다.
 
-- [ ] 테스트 설계가 `docs/test-plan.md` 에 있고, 표의 항목마다 테스트가 있습니다
-- [ ] 1~3단계의 기술적 의사결정과 틀린 코드를 찾은 결과를 내 말로 적었습니다
-- [ ] 테스트가 API 키와 Codex 없이 통과하고, `idol.db` 를 만들지 않습니다
-- [ ] PR 의 검사가 통과했고, 실패한 화면과 통과한 화면의 캡처가 `outputs/` 에 있습니다
-- [ ] `.env`, `idol.db`, `photos/` 를 GitHub 저장소에 올리지 않았습니다
+- [v] 테스트 설계가 `docs/test-plan.md` 에 있고, 표의 항목마다 테스트가 있습니다
+- [v] 1~3단계의 기술적 의사결정과 틀린 코드를 찾은 결과를 내 말로 적었습니다
+- [v] 테스트가 API 키와 Codex 없이 통과하고, `idol.db` 를 만들지 않습니다
+- [v] PR 의 검사가 통과했고, 실패한 화면과 통과한 화면의 캡처가 `outputs/` 에 있습니다
+- [v] `.env`, `idol.db`, `photos/` 를 GitHub 저장소에 올리지 않았습니다
 
 PR 을 병합한 뒤 내 `idol-chatbot` 저장소의 주소(예: `https://github.com/사용자이름/idol-chatbot`)를 플로우업 22차 과제에 제출합니다.
