@@ -1,6 +1,17 @@
 # 나루엔 API 최종 명세
 
-검토한 api-spec.html의 11개 API를 따른다. 본문의 데이터와 토큰은 형식 예시다.
+기존 11개 API, 실시간 대화 API, 배포 상태 API를 정리한다. 본문의 데이터와 토큰은 형식 예시다.
+
+## 배포 공통 규칙
+
+- 서비스 키가 설정된 환경의 `/chat/*`와 `/manager/*`에는 `X-API-Key: <서비스 키>`와 기존 Bearer 토큰을 함께 붙인다. 키가 없거나 틀리면 `401`과 `{"detail":"유효한 서비스 API 키가 필요합니다."}`를 반환한다. SSE는 시작 전에 JSON으로 거절하고 모델을 호출하지 않는다.
+- 매니저 로그인은 배포 환경의 `MANAGER_PASSWORD`를 사용한다. 설정값이 바뀌면 기존 매니저의 비밀번호를 갱신하고 이전 로그인 세션을 만료시킨다.
+- Docker Compose 환경에서 사진 요청은 텍스트로 답한다. 사진 도구를 호출하지 않고 일반 JSON 응답과 SSE의 마지막 `done`에서 `photo_url`은 `null`이다. 아래 사진 생성 예시는 로컬에서 사진 기능을 켰을 때의 흐름이다.
+
+| 메서드 | 주소 | 성공 응답 | 상태 코드 |
+|---|---|---|---|
+| GET | `/health` | `{"status":"ok"}` | 200, 서비스 키와 로그인 토큰 없이 조회. |
+| GET | `/version` | `{"git_sha":"unknown","deployed_at":"unknown"}` | 200, 서비스 키와 로그인 토큰 없이 조회. 값은 이미지 빌드와 배포 시 주입하며 설정 전에는 `unknown`을 반환한다. |
 
 ## 아이돌 (`idols.py`)
 
@@ -27,8 +38,8 @@
 
 | 메서드 | 주소 | 하는 일 | 쓰는 사람 | 요청 예시 | 성공 응답 예시 | 상태 코드와 조건 |
 |---|---|---|---|---|---|---|
-| POST | `/chat/{idol_number}/messages` | 아이돌에게 메시지 보내기 | 로그인한 회원 | `{"message": "새벽 온실에서 노래하는 모습 보여 줘"}` | `{"reply": "응, 온실에서 노래하는 모습을 담았어.", "photo_url": "/photos/example.png"}` | 200 — 대화 처리 성공. 사진이 없으면 photo_url은 null.<br>401 — 토큰 누락·오류·만료.<br>404 — 없는 아이돌.<br>422 — 잘못된 아이돌 번호, 메시지 누락 또는 공백만 있는 메시지. |
-| GET | `/chat/{idol_number}/messages` | 아이돌과 나눈 대화 보기 | 로그인한 회원 | `GET /chat/4/messages` | `[{"message": "다음 라이브 언제야?", "reply": "1월 8일 아침 6시야.", "photo_url": null}]` | 200 — 본인과 해당 아이돌의 대화 조회 성공. 기록이 없으면 빈 배열.<br>401 — 토큰 누락·오류·만료.<br>404 — 없는 아이돌.<br>422 — 아이돌 번호가 양의 정수가 아님. |
+| POST | `/chat/{idol_number}/messages` | 아이돌에게 메시지 보내기 | 로그인한 회원 | `{"message": "새벽 온실에서 노래하는 모습 보여 줘"}` | `{"reply": "응, 온실에서 노래하는 모습을 담았어.", "photo_url": "/photos/example.png"}` | 200 — 대화 처리 성공. 사진이 없으면 photo_url은 null.<br>401 — 서비스 키 또는 토큰 누락·오류, 토큰 만료.<br>404 — 없는 아이돌.<br>422 — 잘못된 아이돌 번호, 메시지 누락 또는 공백만 있는 메시지. |
+| GET | `/chat/{idol_number}/messages` | 아이돌과 나눈 대화 보기 | 로그인한 회원 | `GET /chat/4/messages` · `X-API-Key: <서비스 키>` | `[{"message": "다음 라이브 언제야?", "reply": "1월 8일 아침 6시야.", "photo_url": null}]` | 200 — 본인과 해당 아이돌의 대화 조회 성공. 기록이 없으면 빈 배열.<br>401 — 서비스 키 또는 토큰 누락·오류, 토큰 만료.<br>404 — 없는 아이돌.<br>422 — 아이돌 번호가 양의 정수가 아님. |
 
 ## 메모 (`memories.py`)
 
@@ -41,7 +52,7 @@
 
 | 메서드 | 주소 | 하는 일 | 쓰는 사람 | 요청 예시 | 성공 응답 예시 | 상태 코드와 조건 |
 |---|---|---|---|---|---|---|
-| POST | `/manager/schedules` | 아이돌 일정 등록 | 매니저 | `{"idol_number": 4, "title": "새벽 온실 라이브", "kind": "라이브 방송", "starts_at": "2027-01-08T06:00"}` | `{"schedule_number": 9, "idol_number": 4, "title": "새벽 온실 라이브", "kind": "라이브 방송", "starts_at": "2027-01-08T06:00"}` | 201 — 일정 생성.<br>401 — 토큰 누락·오류·만료.<br>403 — 로그인했지만 매니저가 아님.<br>404 — 없는 아이돌.<br>409 — 같은 아이돌의 같은 시작 시각에 일정이 있음.<br>422 — 필수 입력 누락 또는 입력 형식 오류. |
+| POST | `/manager/schedules` | 아이돌 일정 등록 | 매니저 | `{"idol_number": 4, "title": "새벽 온실 라이브", "kind": "라이브 방송", "starts_at": "2027-01-08T06:00"}` | `{"schedule_number": 9, "idol_number": 4, "title": "새벽 온실 라이브", "kind": "라이브 방송", "starts_at": "2027-01-08T06:00"}` | 201 — 일정 생성.<br>401 — 서비스 키 또는 토큰 누락·오류, 토큰 만료.<br>403 — 로그인했지만 매니저가 아님.<br>404 — 없는 아이돌.<br>409 — 같은 아이돌의 같은 시작 시각에 일정이 있음.<br>422 — 필수 입력 누락 또는 입력 형식 오류. |
 
 ## 공통 규칙
 
@@ -56,7 +67,7 @@
 
 | 메서드 | 주소 | 하는 일 | 쓰는 사람 | 요청 예시 | 성공 응답 | 상태 코드와 조건 |
 |---|---|---|---|---|---|---|
-| POST | `/chat/{idol_number}/messages/stream` | 아이돌의 진행 안내와 답변을 SSE로 받기 | 로그인한 회원 | `POST /chat/4/messages/stream` · `Authorization: Bearer <토큰>` · `Content-Type: application/json` · `{"message": "안녕, 나루엔!"}` | `200 OK` · `text/event-stream` | 200 — 이벤트 스트림 시작.<br>401 — 토큰 누락·오류·만료.<br>404 — 없는 아이돌.<br>422 — 잘못된 아이돌 번호, 비어 있거나 공백뿐인 메시지. |
+| POST | `/chat/{idol_number}/messages/stream` | 아이돌의 진행 안내와 답변을 SSE로 받기 | 로그인한 회원 | `POST /chat/4/messages/stream` · `X-API-Key: <서비스 키>` · `Authorization: Bearer <토큰>` · `Content-Type: application/json` · `{"message": "안녕, 나루엔!"}` | `200 OK` · `text/event-stream` | 200 — 이벤트 스트림 시작.<br>401 — 서비스 키 또는 토큰 누락·오류, 토큰 만료.<br>404 — 없는 아이돌.<br>422 — 잘못된 아이돌 번호, 비어 있거나 공백뿐인 메시지. |
 
 `401`·`404`·`422`는 스트림을 시작하기 전에 기존 API와 같은 JSON 오류 응답으로 반환한다.
 
@@ -72,4 +83,4 @@
 |---|---|---|
 | 안녕, 나루엔! | `text_delta` → … → `done` | `{"photo_url": null}` |
 | 다음 라이브 언제야? | `tool_start` (`find_schedule`, 일정을 찾고 있어요.) → `text_delta` → … → `done` | `{"photo_url": null}` |
-| 새벽 온실에서 노래하는 모습 사진으로 보내 줘 | `tool_start` (`send_photo`, 사진을 그리고 있어요.) → `text_delta` → … → `done` | `{"photo_url": "/photos/example.png"}` |
+| 새벽 온실에서 노래하는 모습 사진으로 보내 줘 (로컬 사진 기능 사용 시) | `tool_start` (`send_photo`, 사진을 그리고 있어요.) → `text_delta` → … → `done` | `{"photo_url": "/photos/example.png"}` |

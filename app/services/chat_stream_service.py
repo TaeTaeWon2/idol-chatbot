@@ -46,6 +46,8 @@ async def stream_turn(
     idol_number: int,
     message: str,
     profile: dict,
+    *,
+    photo_generation_enabled: bool = True,
 ) -> AsyncGenerator[ChatEvent, None]:
     loop = asyncio.get_running_loop()
     events: asyncio.Queue[ChatEvent | None] = asyncio.Queue(maxsize=32)
@@ -77,7 +79,7 @@ async def stream_turn(
         pending = ""
         message_id = None
         tool_call = False
-        photo_requested = requested_photo(context.message)
+        photo_requested = context.photo_generation_enabled and requested_photo(context.message)
         try:
             with closing(
                 agent.stream(
@@ -131,6 +133,7 @@ async def stream_turn(
                     idol_number,
                     message,
                     profile=profile,
+                    photo_generation_enabled=photo_generation_enabled,
                     reply_with=run_agent,
                 )
             reply = result["reply"]

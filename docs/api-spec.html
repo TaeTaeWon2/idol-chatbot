@@ -13,7 +13,15 @@ section{margin-top:36px}.cards{display:grid;grid-template-columns:repeat(auto-fi
 </style>
 </head>
 <body><main>
-<header><h1>나루엔 API 명세 검토</h1><p>기존 API 11개와 실시간 대화 API 초안을 담았어요. 날짜, 메시지, 토큰은 형식 확인을 위한 예시예요.</p><nav aria-label="라우터 목록"><a href="#idols">아이돌</a><a href="#schedules">일정 조회</a><a href="#auth">회원과 로그인</a><a href="#chat">대화</a><a href="#chat-stream">실시간 대화</a><a href="#memories">메모</a><a href="#manager">매니저 일정 등록</a></nav></header>
+<header><h1>나루엔 API 명세 검토</h1><p>기존 API 11개, 실시간 대화 API, 배포 상태 API를 담았어요. 날짜, 메시지, 토큰은 형식 확인을 위한 예시예요.</p><nav aria-label="라우터 목록"><a href="#deployment">배포</a><a href="#idols">아이돌</a><a href="#schedules">일정 조회</a><a href="#auth">회원과 로그인</a><a href="#chat">대화</a><a href="#chat-stream">실시간 대화</a><a href="#memories">메모</a><a href="#manager">매니저 일정 등록</a></nav></header>
+<section id="deployment">
+<h2>배포 공통 규칙</h2>
+<p><code>/chat/*</code>와 <code>/manager/*</code>는 서비스 키가 설정된 환경에서 <code>X-API-Key</code>와 Bearer 토큰이 모두 필요하다. 키가 없거나 틀리면 모델 호출이나 SSE 스트림 시작 전에 401 JSON으로 거절한다.</p>
+<p>매니저는 배포 환경의 <code>MANAGER_PASSWORD</code>로 로그인한다. 비밀번호를 바꾸면 이전 매니저 세션은 만료된다.</p>
+<p>Docker Compose에서는 사진 요청에도 텍스트로 답하고 <code>photo_url</code>은 <code>null</code>이다. 아래 사진 생성 예시는 로컬에서 사진 기능을 켰을 때의 흐름이다.</p>
+<ul><li><code>GET /health</code> · 200 <code>{"status":"ok"}</code></li><li><code>GET /version</code> · 200 <code>{"git_sha":"unknown","deployed_at":"unknown"}</code>. 배포 정보 설정 전의 예시다.</li></ul>
+<p>두 상태 조회는 서비스 키와 로그인 토큰 없이 응답한다.</p>
+</section>
 <section id="idols"><h2>아이돌 <small>idols.py</small></h2><div class="cards"><article><div class="endpoint"><span class="method get">GET</span><code>/idols</code></div><h3>아이돌 목록 보기</h3><p class="audience">사용자 · 누구나</p><div class="payload"><div><h4>요청 예시</h4><pre>GET /idols</pre></div><div><h4>성공 응답 예시</h4><pre>[
   {
     &quot;idol_number&quot;: 4,
@@ -65,20 +73,21 @@ section{margin-top:36px}.cards{display:grid;grid-template-columns:repeat(auto-fi
 }</pre></div><div><h4>성공 응답 예시</h4><pre>{
   &quot;reply&quot;: &quot;응, 온실에서 노래하는 모습을 담았어.&quot;,
   &quot;photo_url&quot;: &quot;/photos/example.png&quot;
-}</pre></div></div><h4>상태 코드</h4><ul class="statuses"><li><strong>200</strong> 대화 처리 성공. 사진이 없으면 photo_url은 null.</li><li><strong>401</strong> 토큰 누락·오류·만료.</li><li><strong>404</strong> 없는 아이돌.</li><li><strong>422</strong> 잘못된 아이돌 번호, 메시지 누락 또는 공백만 있는 메시지.</li></ul></article><article><div class="endpoint"><span class="method get">GET</span><code>/chat/{idol_number}/messages</code></div><h3>아이돌과 나눈 대화 보기</h3><p class="audience">사용자 · 로그인한 회원</p><div class="payload"><div><h4>요청 예시</h4><pre>GET /chat/4/messages</pre></div><div><h4>성공 응답 예시</h4><pre>[
+}</pre></div></div><h4>상태 코드</h4><ul class="statuses"><li><strong>200</strong> 대화 처리 성공. 사진이 없으면 photo_url은 null.</li><li><strong>401</strong> 서비스 키 또는 토큰 누락·오류, 토큰 만료.</li><li><strong>404</strong> 없는 아이돌.</li><li><strong>422</strong> 잘못된 아이돌 번호, 메시지 누락 또는 공백만 있는 메시지.</li></ul></article><article><div class="endpoint"><span class="method get">GET</span><code>/chat/{idol_number}/messages</code></div><h3>아이돌과 나눈 대화 보기</h3><p class="audience">사용자 · 로그인한 회원</p><div class="payload"><div><h4>요청 예시</h4><pre>GET /chat/4/messages</pre></div><div><h4>성공 응답 예시</h4><pre>[
   {
     &quot;message&quot;: &quot;다음 라이브 언제야?&quot;,
     &quot;reply&quot;: &quot;1월 8일 아침 6시야.&quot;,
     &quot;photo_url&quot;: null
   }
-]</pre></div></div><h4>상태 코드</h4><ul class="statuses"><li><strong>200</strong> 본인과 해당 아이돌의 대화 조회 성공. 기록이 없으면 빈 배열.</li><li><strong>401</strong> 토큰 누락·오류·만료.</li><li><strong>404</strong> 없는 아이돌.</li><li><strong>422</strong> 아이돌 번호가 양의 정수가 아님.</li></ul></article></div></section>
+]</pre></div></div><h4>상태 코드</h4><ul class="statuses"><li><strong>200</strong> 본인과 해당 아이돌의 대화 조회 성공. 기록이 없으면 빈 배열.</li><li><strong>401</strong> 서비스 키 또는 토큰 누락·오류, 토큰 만료.</li><li><strong>404</strong> 없는 아이돌.</li><li><strong>422</strong> 아이돌 번호가 양의 정수가 아님.</li></ul></article></div></section>
 <section id="chat-stream">
-<h2>실시간 대화 API · 검토 초안</h2>
+<h2>실시간 대화 API</h2>
 <article>
 <div class="endpoint"><span class="method post">POST</span><code>/chat/{idol_number}/messages/stream</code></div>
 <p class="audience">사용자 · 로그인한 회원</p>
 <h4>요청 예시</h4>
 <pre>POST /chat/4/messages/stream
+X-API-Key: &lt;서비스 키&gt;
 Authorization: Bearer &lt;토큰&gt;
 Content-Type: application/json
 
@@ -86,7 +95,7 @@ Content-Type: application/json
 <h4>응답 상태</h4>
 <ul class="statuses">
 <li><strong>200</strong> <code>text/event-stream</code>으로 이벤트를 차례로 보낸다.</li>
-<li><strong>401</strong> 토큰이 없거나 틀렸거나 만료됐다.</li>
+<li><strong>401</strong> 서비스 키 또는 토큰이 없거나 틀렸거나 토큰이 만료됐다.</li>
 <li><strong>404</strong> 해당 아이돌이 없다.</li>
 <li><strong>422</strong> 아이돌 번호가 올바르지 않거나 메시지가 비었거나 공백뿐이다.</li>
 </ul>
@@ -151,7 +160,7 @@ data: {&quot;photo_url&quot;: &quot;/photos/example.png&quot;}</pre></article>
   &quot;title&quot;: &quot;새벽 온실 라이브&quot;,
   &quot;kind&quot;: &quot;라이브 방송&quot;,
   &quot;starts_at&quot;: &quot;2027-01-08T06:00&quot;
-}</pre></div></div><h4>상태 코드</h4><ul class="statuses"><li><strong>201</strong> 일정 생성.</li><li><strong>401</strong> 토큰 누락·오류·만료.</li><li><strong>403</strong> 로그인했지만 매니저가 아님.</li><li><strong>404</strong> 없는 아이돌.</li><li><strong>409</strong> 같은 아이돌의 같은 시작 시각에 일정이 있음.</li><li><strong>422</strong> 필수 입력 누락 또는 입력 형식 오류.</li></ul></article></div></section>
+}</pre></div></div><h4>상태 코드</h4><ul class="statuses"><li><strong>201</strong> 일정 생성.</li><li><strong>401</strong> 서비스 키 또는 토큰 누락·오류, 토큰 만료.</li><li><strong>403</strong> 로그인했지만 매니저가 아님.</li><li><strong>404</strong> 없는 아이돌.</li><li><strong>409</strong> 같은 아이돌의 같은 시작 시각에 일정이 있음.</li><li><strong>422</strong> 필수 입력 누락 또는 입력 형식 오류.</li></ul></article></div></section>
 <section aria-labelledby="design"><h2 id="design">설계에서 확인할 점</h2><div class="notes"><ul>
 <li>같은 데이터를 다루는 기능을 묶고, 매니저 전용 등록은 <code>/manager</code>로 분리해 라우터 의존성에서 역할을 공통 검사한다. 공개 조회를 한 라우터에 모을 수도 있지만, 아이돌과 일정은 필터와 응답이 달라 각각 두는 편이 찾기 쉽다.</li>
 <li><code>/idols/4</code>의 <code>4</code>는 프로필 하나를 고르는 경로 값이다. <code>/schedules?month=2027-01</code>의 <code>month</code>는 목록을 거르는 선택 쿼리다. 일정 조회에서는 선택 필터 두 개를 함께 적용하고 시작 시각순으로 반환한다.</li>

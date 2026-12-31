@@ -1,0 +1,38 @@
+name: idol-chatbot
+
+services:
+  nginx:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "8001:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+  app:
+    image: ghcr.io/taetaewon2/idol-chatbot
+    build:
+      context: .
+    restart: unless-stopped
+    environment:
+      DEPLOYMENT_MODE: "true"
+      PHOTO_GENERATION_ENABLED: "false"
+      IDOL_DB_PATH: /var/lib/idol-chatbot/idol.db
+      UPSTAGE_API_KEY: ${UPSTAGE_API_KEY:?UPSTAGE_API_KEY is required}
+      SERVICE_API_KEY: ${SERVICE_API_KEY:?SERVICE_API_KEY is required}
+      MANAGER_PASSWORD: ${MANAGER_PASSWORD:?MANAGER_PASSWORD is required}
+      DEPLOYED_AT: ${DEPLOYED_AT:-unknown}
+    volumes:
+      - chatbot-data:/var/lib/idol-chatbot
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+volumes:
+  chatbot-data:

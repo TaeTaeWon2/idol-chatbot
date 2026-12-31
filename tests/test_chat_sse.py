@@ -1,6 +1,10 @@
 """인사와 사진 요청의 이벤트 순서와 전달 데이터를 확인합니다."""
 
+from types import SimpleNamespace
+
 from langchain_core.messages import AIMessage
+
+from app.services import photo_service
 
 STREAM_URL = "/chat/4/messages/stream"
 
@@ -55,3 +59,31 @@ def test_photo_stream_announces_tool_then_sends_reply_and_photo(
     assert generated_photos[0].is_file()
     assert events[-1] == ("done", {"photo_url": f"/photos/{generated_photos[0].name}"})
     assert fake_model.call_count == 2
+
+
+def test_vm_photo_request_streams_text_without_photo_tool(
+    deployed_client, fake_model, deployed_fan_headers, service_headers, generated_photos, read_sse, monkeypatch
+):
+    monkeypatch.setattr(photo_service, "shutil", SimpleNamespace(which=lambda _command: None))
+
+    reply = "사진은 보내지 못하지만, 새벽 온실에서 부르는 첫 소절은 들려줄 수 있어."
+    fake_model.responses.append(AIMessage(content=reply))
+
+    with deployed_client.stream(
+        "POST",
+        STREAM_URL,
+        json={"message": "새벽 온실에서 노래하는 모습 사진으로 보내 줘"},
+        headers={**deployed_fan_headers, **service_headers},
+    ) as response:
+        events = read_sse(response)
+
+    assert len(events) >= 2
+    assert all(name == "text_delta" for name, _ in events[:-1])
+    assert "".join(data["text"] for _, data in events[:-1]) == reply
+    assert events[-1] == ("done", {"photo_url": None})
+    assert fake_model.call_count == 1
+    assert fake_model.tool_bindings
+    for tools, tool_choice in fake_model.tool_bindings:
+        assert "send_photo" not in tools
+        assert tool_choice != "send_photo"
+    assert generated_photos == []

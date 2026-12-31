@@ -1,7 +1,7 @@
 """대화 테스트가 외부 서비스와 로컬 사용자 데이터에 접근하지 않도록 준비합니다."""
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,11 +15,11 @@ from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from langchain_core.runnables import Runnable
 from PIL import Image
-from pydantic import Field
+from pydantic import Field, SecretStr
 
 from app import main
 from app.agents import chat_agent
-from app.core.config import KST
+from app.core.config import KST, DeploymentSettings
 from app.db import database
 from app.services import auth_service, chat_service, photo_service
 
@@ -29,12 +29,14 @@ class FakeSolar(BaseChatModel):
 
     responses: list[AIMessage] = Field(default_factory=list)
     call_count: int = 0
+    tool_bindings: list[tuple[list[str], Any]] = Field(default_factory=list)
 
     @property
     def _llm_type(self) -> str:
         return "test-solar"
 
     def bind_tools(self, tools, *, tool_choice=None, **kwargs) -> Runnable:
+        self.tool_bindings.append(([getattr(tool, "name", "") for tool in tools], tool_choice))
         return self.bind(tools=tools, tool_choice=tool_choice, **kwargs)
 
     def _next_response(self) -> AIMessage:
@@ -94,13 +96,38 @@ def generated_photos(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Pa
 
 
 @pytest.fixture
-def client(
+def deployment_settings(monkeypatch: pytest.MonkeyPatch) -> DeploymentSettings:
+    # Construct fixture settings independently of the real environment and .env.
+    settings = DeploymentSettings.model_construct()
+    monkeypatch.setattr(main, "DeploymentSettings", lambda: settings)
+    return settings
+
+
+@pytest.fixture
+def deployed_settings(deployment_settings: DeploymentSettings) -> DeploymentSettings:
+    deployment_settings.deployment_mode = True
+    deployment_settings.service_api_key = SecretStr("fixture-service-key")
+    deployment_settings.manager_password = SecretStr("fixture-manager-password")
+    deployment_settings.photo_generation_enabled = False
+    return deployment_settings
+
+
+@pytest.fixture
+def service_headers(deployed_settings: DeploymentSettings) -> dict[str, str]:
+    key = deployed_settings.service_api_key
+    assert key is not None
+    return {"X-API-Key": key.get_secret_value()}
+
+
+@pytest.fixture
+def client_factory(
     monkeypatch: pytest.MonkeyPatch,
     temporary_db: Path,
     generated_photos: list[Path],
     fixed_time: datetime,
     fake_model: FakeSolar,
-) -> Iterator[TestClient]:
+    deployment_settings: DeploymentSettings,
+) -> Callable[[], TestClient]:
     class FixedDateTime(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -115,21 +142,41 @@ def client(
     monkeypatch.setattr(chat_agent, "ChatUpstage", lambda **options: fake_model)
     monkeypatch.setattr(main, "Settings", lambda: SimpleNamespace(upstage_api_key="unused-by-fake-model"))
 
-    with TestClient(main.app) as test_client:
+    return lambda: TestClient(main.app)
+
+
+@pytest.fixture
+def client(client_factory: Callable[[], TestClient]) -> Iterator[TestClient]:
+    with client_factory() as test_client:
         yield test_client
 
 
 @pytest.fixture
+def deployed_client(
+    client_factory: Callable[[], TestClient],
+    deployed_settings: DeploymentSettings,
+) -> Iterator[TestClient]:
+    with client_factory() as test_client:
+        yield test_client
+
+
+def _fan_headers(client: TestClient, name: str) -> dict[str, str]:
+    credentials = {"username": name, "password": "fixture-password"}
+    signup = client.post("/auth/signup", json={**credentials, "nickname": name})
+    assert signup.status_code == 201
+    login = client.post("/auth/login", json=credentials)
+    assert login.status_code == 200
+    return {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+
+@pytest.fixture
 def fan_headers(client: TestClient) -> dict[str, dict[str, str]]:
-    headers = {}
-    for name in ("fan-a", "fan-b"):
-        credentials = {"username": name, "password": "fixture-password"}
-        signup = client.post("/auth/signup", json={**credentials, "nickname": name})
-        assert signup.status_code == 201
-        login = client.post("/auth/login", json=credentials)
-        assert login.status_code == 200
-        headers[name] = {"Authorization": f"Bearer {login.json()['access_token']}"}
-    return headers
+    return {name: _fan_headers(client, name) for name in ("fan-a", "fan-b")}
+
+
+@pytest.fixture
+def deployed_fan_headers(deployed_client: TestClient) -> dict[str, str]:
+    return _fan_headers(deployed_client, "fan-a")
 
 
 def _parse_sse(response: Response) -> list[tuple[str, dict[str, Any]]]:

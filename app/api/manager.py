@@ -7,13 +7,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
 from app.api.schedules import Schedule
-from app.core.dependencies import DatabaseConnection, require_manager
+from app.core.dependencies import DatabaseConnection, require_manager, require_service_key
 from app.services import schedule_service
 
 router = APIRouter(
     prefix="/manager",
     tags=["매니저 일정 등록"],
-    dependencies=[Depends(require_manager)],
+    dependencies=[Depends(require_service_key), Depends(require_manager)],
 )
 
 NonBlankText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]

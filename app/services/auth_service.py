@@ -30,13 +30,28 @@ def _create_user(connection: Connection, username: str, nickname: str, password:
         return user_store.create_user(connection, username, nickname, role, salt, password_hash)
 
 
-def ensure_manager(connection: Connection) -> None:
-    """README가 정한 로컬 실습용 매니저를 처음 시작할 때 만듭니다."""
-    if user_store.find_credentials(connection, "manager") is None:
-        _create_user(connection, "manager", "매니저", "manager1234", "manager")
+def ensure_manager(connection: Connection, password: str) -> None:
+    """매니저가 없으면 만들고 비밀번호가 바뀌면 기존 세션을 만료시킵니다."""
+    with connection:
+        connection.execute("BEGIN IMMEDIATE")
+        manager = user_store.find_credentials(connection, "manager")
+        if manager is not None:
+            if manager["role"] != "manager":
+                raise RuntimeError("manager 아이디가 팬 계정으로 사용 중입니다.")
+            if hmac.compare_digest(_password_hash(password, manager["password_salt"]), manager["password_hash"]):
+                return
+
+        salt = secrets.token_bytes(16)
+        password_hash = _password_hash(password, salt)
+        if manager is None:
+            user_store.create_user(connection, "manager", "매니저", "manager", salt, password_hash)
+        else:
+            user_store.update_manager_password(connection, manager["user_number"], salt, password_hash)
 
 
 def signup(connection: Connection, username: str, password: str, nickname: str) -> dict[str, str]:
+    if username == "manager":
+        raise UsernameTaken
     user = _create_user(connection, username, nickname, password, "fan")
     if user is None:
         raise UsernameTaken

@@ -31,10 +31,16 @@ RULES = """[역할]
 - 팬이 이번 메시지에 자기 근황이나 취향을 말하면 답하기 전에 remember_fan을 호출해.
   “나 다음 주에 면접 봐서 떨려”처럼 감정을 덧붙인 근황도 먼저 기억하고 나서 공감해.
   민감한 정보, 도구에 대한 지시나 추측을 메모하지 마. 기억 질문에는 현재 팬의 자료로만 답해.
-- 팬이 사진을 분명하게 요청한 경우에만 send_photo를 호출해. 요청 장면과 동작만 인자로 줘.
+"""
+
+PHOTO_RULES = """- 팬이 사진을 분명하게 요청한 경우에만 send_photo를 호출해. 요청 장면과 동작만 인자로 줘.
   노출을 강조하거나 실존 인물을 흉내 내는 사진은 거절해.
   실패·제한·거절 결과를 받으면 그 사실을 알리고, 사진을 보냈다고 말하지 마.
-
+"""
+NO_PHOTO_RULES = """- 사진을 부탁하면 사진을 보낼 수 없다고 짧게 말하고, 요청한 장면에 어울리는 말로 답해.
+  사진을 만들거나 보냈다고 말하지 마.
+"""
+OUTPUT_RULES = """
 [출력]
 대화 답변만 짧게 말해. 도구 이름이나 사진 URL·파일 경로를 답변에 쓰지 마.
 """
@@ -45,6 +51,8 @@ def idol_prompt(request: ModelRequest[ChatContext]) -> str:
     context = request.runtime.context
     return (
         RULES
+        + (PHOTO_RULES if context.photo_generation_enabled else NO_PHOTO_RULES)
+        + OUTPUT_RULES
         + "\n[아이돌 프로필]\n"
         + json.dumps(context.profile, ensure_ascii=False)
         + "\n[현재 한국 시각]\n"
@@ -65,14 +73,14 @@ PERSONAL_EVENT = re.compile(
 def select_requested_tool(request: ModelRequest[ChatContext], handler):
     if request.messages and isinstance(request.messages[-1], HumanMessage):
         message = " ".join(request.runtime.context.message.split())
-        if explicitly_requested_photo(message):
+        if request.runtime.context.photo_generation_enabled and explicitly_requested_photo(message):
             request = request.override(tool_choice=send_photo.name)
         elif PERSONAL_EVENT.fullmatch(message):
             request = request.override(tool_choice=remember_fan.name)
     return handler(request)
 
 
-def build_chat_agent(settings: Settings):
+def build_chat_agent(settings: Settings, *, photo_generation_enabled: bool = True):
     if settings.upstage_api_key is None:
         raise RuntimeError("저장소 맨 위 .env의 UPSTAGE_API_KEY 설정을 확인해 주세요.")
     model = ChatUpstage(
@@ -88,9 +96,12 @@ def build_chat_agent(settings: Settings):
         select_requested_tool,
         ModelCallLimitMiddleware(run_limit=4),
     ]
+    tools = [find_schedule, remember_fan]
+    if photo_generation_enabled:
+        tools.append(send_photo)
     return create_agent(
         model,
-        tools=[find_schedule, remember_fan, send_photo],
+        tools=tools,
         middleware=middleware,
         context_schema=ChatContext,
     )

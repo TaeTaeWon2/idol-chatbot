@@ -6,7 +6,7 @@ from sqlite3 import Connection, Row
 def find_credentials(connection: Connection, username: str) -> Row | None:
     return connection.execute(
         """
-        SELECT user_number, password_salt, password_hash
+        SELECT user_number, role, password_salt, password_hash
         FROM users WHERE username = ?
         """,
         (username,),
@@ -30,6 +30,14 @@ def create_user(
         """,
         (username, nickname, role, salt, password_hash),
     ).fetchone()
+
+
+def update_manager_password(connection: Connection, user_number: int, salt: bytes, password_hash: bytes) -> None:
+    connection.execute(
+        "UPDATE users SET password_salt = ?, password_hash = ? WHERE user_number = ? AND role = 'manager'",
+        (salt, password_hash, user_number),
+    )
+    connection.execute("DELETE FROM sessions WHERE user_number = ?", (user_number,))
 
 
 def create_session(connection: Connection, token_hash: bytes, user_number: int, expires_at: int) -> None:

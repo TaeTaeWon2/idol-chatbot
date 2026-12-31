@@ -31,6 +31,7 @@ class ChatContext:
     now: datetime
     message: str
     memories: list[str]
+    photo_generation_enabled: bool = True
     pending_memories: list[str] = field(default_factory=list)
     photo_id: str | None = None
     photo_attempted: bool = False
