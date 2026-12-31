@@ -44,3 +44,100 @@ jobs:
 
       - name: Pytest
         run: uv run --no-sync pytest -v
+
+  publish-image:
+    name: Publish image to GHCR
+    needs: python-checks
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Build and publish the checked commit
+        shell: bash
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/taetaewon2/idol-chatbot:$GITHUB_SHA"
+          printf '%s\n' "$GHCR_TOKEN" |
+            docker login ghcr.io --username "$GHCR_USER" --password-stdin
+          docker build --build-arg "GIT_SHA=$GITHUB_SHA" --tag "$image" .
+          docker push "$image"
+
+  deploy-vm:
+    name: Deploy to shop-vm
+    needs: publish-image
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+    concurrency:
+      group: idol-chatbot-shop-vm
+      cancel-in-progress: false
+    steps:
+      - name: Deploy the checked image
+        shell: bash
+        env:
+          VM_HOST: ${{ secrets.VM_HOST }}
+          VM_USER: ${{ secrets.VM_USER }}
+          VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
+          VM_SSH_KNOWN_HOSTS: ${{ vars.VM_SSH_KNOWN_HOSTS }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f "$ssh_dir/key" "$ssh_dir/known_hosts"; rmdir "$ssh_dir"' EXIT
+          printf '%s\n' "$VM_SSH_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$VM_SSH_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+
+          {
+            printf 'DEPLOY_SHA=%q\n' "$GITHUB_SHA"
+            printf 'GHCR_USER=%q\n' "$GHCR_USER"
+            printf 'GHCR_TOKEN=%q\n' "$GHCR_TOKEN"
+            cat <<'VM_SCRIPT'
+          set -euo pipefail
+          cd "$HOME/idol-chatbot"
+          test "$(git branch --show-current)" = main
+          test -z "$(git status --porcelain)"
+          test -s .env
+
+          git fetch origin main
+          test "$(git rev-parse FETCH_HEAD)" = "$DEPLOY_SHA"
+
+          export IDOL_IMAGE="ghcr.io/taetaewon2/idol-chatbot:$DEPLOY_SHA"
+          docker_config=$(mktemp -d)
+          trap 'rm -f "$docker_config/config.json"; rmdir "$docker_config"' EXIT
+          printf '%s\n' "$GHCR_TOKEN" |
+            docker --config "$docker_config" login ghcr.io \
+              --username "$GHCR_USER" --password-stdin
+          unset GHCR_TOKEN
+          docker --config "$docker_config" pull "$IDOL_IMAGE"
+
+          git merge --ff-only "$DEPLOY_SHA"
+          test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
+          docker compose pull nginx
+          docker compose run --rm --no-deps nginx nginx -t
+
+          export DEPLOYED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
+          docker compose up -d --no-build --pull never \
+            --force-recreate --wait --wait-timeout 90
+          docker compose ps
+          VM_SCRIPT
+          } | ssh -i "$ssh_dir/key" -o BatchMode=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            "$VM_USER@$VM_HOST" bash -s
+
+          url="http://$VM_HOST:8001"
+          curl -fsS --retry 5 --retry-connrefused --max-time 8 "$url/health" |
+            python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("status") != "ok")'
+          curl -fsS --max-time 8 "$url/version" |
+            python3 -c 'import json, sys; data=json.load(sys.stdin); print(json.dumps(data)); sys.exit(data.get("git_sha") != sys.argv[1])' "$GITHUB_SHA"
