@@ -29,6 +29,43 @@ def test_rejected_chat_does_not_call_model(
     assert fake_model.call_count == 0
 
 
+@pytest.mark.parametrize("suffix", ["", "/stream"], ids=["json", "sse"])
+@pytest.mark.parametrize(
+    "key_headers",
+    [
+        pytest.param({}, id="missing-key"),
+        pytest.param({"X-API-Key": "wrong-fixture-key"}, id="wrong-key"),
+    ],
+)
+def test_service_key_rejects_signed_in_chat_before_model_or_stream(
+    deployed_client, fake_model, deployed_fan_headers, suffix, key_headers
+):
+    response = deployed_client.post(
+        f"/chat/4/messages{suffix}",
+        json={"message": "안녕, 나루엔!"},
+        headers={**deployed_fan_headers, **key_headers},
+    )
+
+    assert response.status_code == 401
+    assert response.headers["content-type"].split(";", 1)[0] == "application/json"
+    assert response.json() == {"detail": "유효한 서비스 API 키가 필요합니다."}
+    assert fake_model.call_count == 0
+
+
+def test_valid_service_key_allows_signed_in_chat(deployed_client, fake_model, deployed_fan_headers, service_headers):
+    reply = "안녕, 또 만나서 반가워."
+    fake_model.responses.append(AIMessage(content=reply))
+    response = deployed_client.post(
+        "/chat/4/messages",
+        json={"message": "안녕, 나루엔!"},
+        headers={**deployed_fan_headers, **service_headers},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"reply": reply, "photo_url": None}
+    assert fake_model.call_count == 1
+
+
 def test_completed_chat_is_saved_and_visible_only_to_its_fan(client, fake_model, fan_headers, temporary_db, read_sse):
     path = "/chat/4/messages"
     fan_a = fan_headers["fan-a"]

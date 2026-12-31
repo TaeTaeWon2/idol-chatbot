@@ -8,10 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, Path
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, StringConstraints
 
-from app.core.dependencies import ChatAgent, CurrentUser, DatabaseConnection
+from app.core.dependencies import ChatAgent, CurrentUser, DatabaseConnection, Deployment, require_service_key
 from app.services import chat_service, chat_stream_service
 
-router = APIRouter(prefix="/chat", tags=["대화"])
+router = APIRouter(prefix="/chat", tags=["대화"], dependencies=[Depends(require_service_key)])
 IdolNumber = Annotated[int, Path(gt=0)]
 NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {"description": "없는 아이돌"}, 401: {"description": "인증 필요"}}
 
@@ -36,9 +36,17 @@ def send_message(
     connection: DatabaseConnection,
     user: CurrentUser,
     agent: ChatAgent,
+    settings: Deployment,
 ) -> dict:
     try:
-        return chat_service.converse(connection, agent, user["user_number"], idol_number, body.message)
+        return chat_service.converse(
+            connection,
+            agent,
+            user["user_number"],
+            idol_number,
+            body.message,
+            photo_generation_enabled=settings.photo_generation_enabled,
+        )
     except chat_service.IdolNotFound as error:
         raise HTTPException(status_code=404, detail="아이돌을 찾을 수 없습니다.") from error
     except chat_service.ChatUnavailable as error:
@@ -70,6 +78,7 @@ async def stream_message(
     body: ChatRequest,
     user: CurrentUser,
     agent: ChatAgent,
+    settings: Deployment,
     profile: Annotated[dict, Depends(require_stream_profile)],
 ) -> AsyncIterator[ServerSentEvent]:
     async with aclosing(
@@ -79,6 +88,7 @@ async def stream_message(
             idol_number,
             body.message,
             profile,
+            photo_generation_enabled=settings.photo_generation_enabled,
         )
     ) as events:
         async for name, data in events:

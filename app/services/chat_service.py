@@ -82,7 +82,7 @@ def reply_after_agent_error(context: ChatContext, error: Exception) -> str:
 def reply_from_agent_result(result: dict, context: ChatContext) -> str:
     if context.photo_notice and context.photo_id is None:
         return context.photo_notice
-    if explicitly_requested_photo(context.message) and context.photo_id is None:
+    if context.photo_generation_enabled and explicitly_requested_photo(context.message) and context.photo_id is None:
         return "이번에는 사진을 보내지 못했어."
     last = result["messages"][-1]
     if isinstance(last, AIMessage) and not last.tool_calls:
@@ -102,6 +102,7 @@ def converse(
     message: str,
     *,
     profile: dict | None = None,
+    photo_generation_enabled: bool = True,
     reply_with: Callable = _agent_reply,
 ) -> dict[str, str | None]:
     if profile is None:
@@ -115,6 +116,7 @@ def converse(
         now=datetime.now(KST),
         message=message,
         memories=memory_store.chat_memories(connection, user_number, idol_number),
+        photo_generation_enabled=photo_generation_enabled,
     )
 
     delivered = False
@@ -139,7 +141,7 @@ def converse(
 
         url = None
         with connection:
-            if context.photo_id is not None:
+            if photo_generation_enabled and context.photo_id is not None:
                 if photo_store.complete(connection, context.photo_id, user_number, int(time.time())):
                     url = photo_url(context.photo_id)
                 else:

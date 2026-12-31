@@ -12,7 +12,15 @@ from fastapi.staticfiles import StaticFiles
 
 from app.agents.chat_agent import build_chat_agent
 from app.api import auth, chat, idols, manager, memories, schedules
-from app.core.config import PHOTO_URL_PREFIX, PHOTOS_DIR, PROFILE_URL_PREFIX, PROFILES_DIR, Settings
+from app.core.config import (
+    PHOTO_URL_PREFIX,
+    PHOTOS_DIR,
+    PROFILE_URL_PREFIX,
+    PROFILES_DIR,
+    DeploymentSettings,
+    Settings,
+)
+from app.core.dependencies import Deployment
 from app.db.database import connect_db, initialize_db
 from app.services import auth_service
 
@@ -22,11 +30,17 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    deployment = DeploymentSettings()
+    deployment.validate_deployment_secrets()
+    app.state.deployment_settings = deployment
+
     initialize_db()
-    with closing(connect_db()) as connection:
-        auth_service.ensure_manager(connection)
-    PHOTOS_DIR.mkdir(exist_ok=True)
-    app.state.chat_agent = build_chat_agent(Settings())
+    if deployment.manager_password is not None:
+        with closing(connect_db()) as connection:
+            auth_service.ensure_manager(connection, deployment.manager_password.get_secret_value())
+    if deployment.photo_generation_enabled:
+        PHOTOS_DIR.mkdir(exist_ok=True)
+    app.state.chat_agent = build_chat_agent(Settings(), photo_generation_enabled=deployment.photo_generation_enabled)
     yield
 
 
@@ -39,6 +53,16 @@ app.include_router(manager.router)
 app.include_router(chat.router)
 app.mount(PROFILE_URL_PREFIX, StaticFiles(directory=PROFILES_DIR), name="profiles")
 app.mount(PHOTO_URL_PREFIX, StaticFiles(directory=PHOTOS_DIR, check_dir=False), name="photos")
+
+
+@app.get("/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/version")
+def version(settings: Deployment) -> dict[str, str]:
+    return {"git_sha": settings.git_sha, "deployed_at": settings.deployed_at}
 
 
 @app.exception_handler(sqlite3.Error)

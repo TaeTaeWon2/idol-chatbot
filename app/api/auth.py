@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, HTTPException
 from pydantic import AfterValidator, BaseModel, SecretStr, StringConstraints
 
-from app.core.dependencies import CurrentUser, DatabaseConnection
+from app.core.dependencies import CurrentUser, DatabaseConnection, Deployment
 from app.services import auth_service
 
 router = APIRouter(prefix="/auth", tags=["회원과 로그인"])
@@ -56,8 +56,10 @@ def signup(body: SignupRequest, connection: DatabaseConnection) -> dict[str, str
     response_model=LoginResponse,
     responses={401: {"description": "아이디 또는 비밀번호 불일치"}},
 )
-def login(body: LoginRequest, connection: DatabaseConnection) -> dict[str, str]:
+def login(body: LoginRequest, connection: DatabaseConnection, settings: Deployment) -> dict[str, str]:
     try:
+        if body.username == "manager" and settings.manager_password is None:
+            raise auth_service.InvalidCredentials
         token = auth_service.login(connection, body.username, body.password.get_secret_value())
     except auth_service.InvalidCredentials as error:
         raise HTTPException(

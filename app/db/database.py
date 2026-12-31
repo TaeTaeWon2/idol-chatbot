@@ -93,6 +93,7 @@ def connect_db() -> sqlite3.Connection:
 
 def initialize_db() -> None:
     try:
+        DB_PATH.parent.mkdir(parents=True, exist_ok=True)
         idols = json.loads((DATA_DIR / "idols.json").read_text(encoding="utf-8-sig"))
         schedules = json.loads((DATA_DIR / "schedules.json").read_text(encoding="utf-8-sig"))
         for schedule in schedules:

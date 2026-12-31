@@ -1,0 +1,11 @@
+**/.env
+**/.env.*
+**/idol.db*
+**/photos/
+.git/
+.venv/
+**/__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+outputs/
